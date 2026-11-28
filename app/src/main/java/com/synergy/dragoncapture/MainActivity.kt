@@ -26,12 +26,12 @@ class MainActivity : Activity() {
             setPadding(24, 24, 24, 24)
         }
         val title = TextView(this).apply {
-            text = "Dragon Tiger Capture Test 0.2"
+            text = "Dragon Tiger Capture Test 0.3"
             textSize = 22f
             gravity = Gravity.CENTER
         }
         status = TextView(this).apply {
-            text = "Start capture, switch to the game, wait a few seconds, then return here."
+            text = "Start capture, switch to the game, then return here to inspect the saved game frame."
             textSize = 15f
             gravity = Gravity.CENTER
             setPadding(0, 20, 0, 20)
@@ -70,6 +70,27 @@ class MainActivity : Activity() {
         setContentView(layout)
     }
 
+    override fun onStart() {
+        super.onStart()
+        sendCaptureAction(ScreenCaptureService.ACTION_PAUSE_SAVING)
+    }
+
+    override fun onStop() {
+        sendCaptureAction(ScreenCaptureService.ACTION_RESUME_SAVING)
+        super.onStop()
+    }
+
+    private fun sendCaptureAction(action: String) {
+        val intent = Intent(this, ScreenCaptureService::class.java).apply {
+            this.action = action
+        }
+        try {
+            startService(intent)
+        } catch (_: IllegalStateException) {
+            // The capture service may not have started yet or may already have stopped.
+        }
+    }
+
     private fun showLatestFrame() {
         val file = File(filesDir, "latest_frame.jpg")
         if (!file.exists()) {
@@ -83,7 +104,7 @@ class MainActivity : Activity() {
             return
         }
         preview.setImageBitmap(bitmap)
-        status.text = "Latest captured frame: ${bitmap.width} × ${bitmap.height}. Check whether the game is visible."
+        status.text = "Latest saved game frame: ${bitmap.width} × ${bitmap.height}. Check whether the game is visible."
     }
 
     @Deprecated("Deprecated by Android, retained for broad Android compatibility")
@@ -94,9 +115,10 @@ class MainActivity : Activity() {
                 val service = Intent(this, ScreenCaptureService::class.java).apply {
                     putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, resultCode)
                     putExtra(ScreenCaptureService.EXTRA_RESULT_DATA, data)
+                    putExtra(ScreenCaptureService.EXTRA_START_PAUSED, true)
                 }
                 startForegroundService(service)
-                status.text = "Permission granted. Return to the game for 5–10 seconds, then view the latest frame."
+                status.text = "Permission granted. Switch to the game for 5–10 seconds, then return here to view the saved game frame."
             } else {
                 status.text = "Permission was not granted. No screen capture is running."
             }
