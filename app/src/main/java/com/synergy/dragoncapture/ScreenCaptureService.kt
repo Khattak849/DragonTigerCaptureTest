@@ -26,6 +26,9 @@ class ScreenCaptureService : Service() {
     companion object {
         const val EXTRA_RESULT_CODE = "result_code"
         const val EXTRA_RESULT_DATA = "result_data"
+        const val EXTRA_START_PAUSED = "start_paused"
+        const val ACTION_PAUSE_SAVING = "com.synergy.dragoncapture.PAUSE_SAVING"
+        const val ACTION_RESUME_SAVING = "com.synergy.dragoncapture.RESUME_SAVING"
         private const val CHANNEL_ID = "capture_test"
         private const val NOTIFICATION_ID = 101
     }
@@ -36,6 +39,7 @@ class ScreenCaptureService : Service() {
     private var lastFrameSavedAt = 0L
     private val savingFrame = AtomicBoolean(false)
     @Volatile private var firstFrameReported = false
+    @Volatile private var capturePaused = false
 
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
@@ -44,9 +48,25 @@ class ScreenCaptureService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_PAUSE_SAVING -> {
+                capturePaused = true
+                updateNotification("Preview محفوظ ہے؛ ایپ کھلی ہونے پر Capture محفوظ کرنا رکا ہوا ہے۔")
+                return START_NOT_STICKY
+            }
+            ACTION_RESUME_SAVING -> {
+                capturePaused = false
+                updateNotification("گیم کی اسکرین سے Frames محفوظ کیے جا رہے ہیں۔")
+                return START_NOT_STICKY
+            }
+        }
+
         createNotificationChannel()
-        val notification = buildNotification("Waiting for the first screen frame.")
-        startForeground(NOTIFICATION_ID, notification)
+        capturePaused = intent?.getBooleanExtra(EXTRA_START_PAUSED, false) ?: false
+        startForeground(NOTIFICATION_ID, buildNotification(
+            if (capturePaused) "ایپ کھلی ہے؛ گیم پر واپس جائیں تاکہ Frames محفوظ ہوں۔"
+            else "Waiting for the first screen frame."
+        ))
 
         val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: 0
         @Suppress("DEPRECATION")
@@ -73,18 +93,16 @@ class ScreenCaptureService : Service() {
             val image = reader.acquireLatestImage() ?: return@setOnImageAvailableListener
             image.use {
                 val now = System.currentTimeMillis()
-                if (now - lastFrameSavedAt >= 1000L && savingFrame.compareAndSet(false, true)) {
+                if (!capturePaused && now - lastFrameSavedAt >= 1000L && savingFrame.compareAndSet(false, true)) {
                     lastFrameSavedAt = now
                     try {
                         saveLatestFrame(it)
                         if (!firstFrameReported) {
                             firstFrameReported = true
-                            (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
-                                .notify(NOTIFICATION_ID, buildNotification("Screen frames received. Latest frame saved for inspection."))
+                            updateNotification("Screen frames received. Latest game frame saved.")
                         }
                     } catch (_: Exception) {
-                        (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
-                            .notify(NOTIFICATION_ID, buildNotification("A frame arrived, but saving the preview failed."))
+                        updateNotification("A frame arrived, but saving the preview failed.")
                     } finally {
                         savingFrame.set(false)
                     }
@@ -124,9 +142,14 @@ class ScreenCaptureService : Service() {
         bitmap.recycle()
     }
 
+    private fun updateNotification(message: String) {
+        (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
+            .notify(NOTIFICATION_ID, buildNotification(message))
+    }
+
     private fun buildNotification(message: String): Notification =
         Notification.Builder(this, CHANNEL_ID)
-            .setContentTitle("Dragon Tiger Capture Test 0.2")
+            .setContentTitle("Dragon Tiger Capture Test 0.3")
             .setContentText(message)
             .setSmallIcon(android.R.drawable.ic_menu_camera)
             .setOngoing(true)
